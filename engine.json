@@ -1566,6 +1566,9 @@
     "mednafen/vb/vip.h"
   ],
   "smoke": "smoke/main.mm",
+  "smoke_flags": [
+    "-std=gnu++11"
+  ],
   "link": [
     "c++",
     "z",
