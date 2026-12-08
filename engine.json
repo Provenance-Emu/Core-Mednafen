@@ -1552,6 +1552,7 @@
     "mednafen/mednafen-driver.h",
     "mednafen/mempatcher.h",
     "mednafen/MemoryStream.h",
+    "mednafen/NativeVFS.h",
     "mednafen/state.h",
     "mednafen/endian.h",
     "mednafen/hw_cpu/m68k/m68k.h",

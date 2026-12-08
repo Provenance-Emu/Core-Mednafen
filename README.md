@@ -63,7 +63,7 @@ pinned in `.github/workflows/package.yml`.
 The release waits five minutes after the merge; a second merge in that time
 cancels it and releases both together. A merge that changes only CI, docs or
 `smoke/` releases nothing. For a minor or major version, run **Package
-XCFramework** by hand with the tag (`vMAJOR.MINOR.PATCH`); later merges count
+XCFramework** by hand on `master` with the tag (`vMAJOR.MINOR.PATCH`); later merges count
 up from it. The first release, v0.1.0, needs this once.
 
 The release commit points `Package.swift` at the new archive and carries the
