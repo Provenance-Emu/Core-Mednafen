@@ -9,6 +9,7 @@
 #include <mednafen/vb/vip.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -87,6 +88,28 @@ static void emulate(MDFNGI *game, Frame &frame) {
     MDFNI_Emulate(&frame.spec);
 }
 
+static const MDFN_Rect &display_rect(const Frame &frame) {
+    const MDFN_Rect &rect = frame.spec.DisplayRect;
+    if (rect.w <= 0 || rect.h <= 0 || rect.x < 0 || rect.y < 0 ||
+        rect.w > frame.surface->w - rect.x || rect.h > frame.surface->h - rect.y)
+        fail(7, "the display rectangle is empty or outside the surface");
+    return rect;
+}
+
+// The visible pixels of some frames. Audio is left out: the output resampler
+// isn't part of a state, so samples after a load differ by a few.
+static std::vector<int32> run_frames(MDFNGI *game, Frame &frame, int count) {
+    std::vector<int32> output;
+    for (int i = 0; i < count; i++) {
+        emulate(game, frame);
+        const MDFN_Rect &rect = display_rect(frame);
+        for (int32 y = rect.y; y < rect.y + rect.h; y++)
+            output.insert(output.end(), frame.surface->pixels + y * frame.surface->pitchinpix + rect.x,
+                          frame.surface->pixels + y * frame.surface->pitchinpix + rect.x + rect.w);
+    }
+    return output;
+}
+
 static std::vector<uint8_t> save_state() {
     MemoryStream stream(65536);
     MDFNSS_SaveSM(&stream, true);
@@ -130,7 +153,7 @@ int main() {
     frame.widths.resize(game->fb_height);
 
     int32 sound = 0;
-    int lowest = 0, highest = 0;
+    int lowest = INT_MAX, highest = INT_MIN;
     for (int i = 0; i < 30; i++) {
         emulate(game, frame);
         sound += frame.spec.SoundBufSize;
@@ -140,11 +163,10 @@ int main() {
             highest = std::max<int>(highest, frame.sound[s]);
         }
     }
-    const MDFN_Rect rect = frame.spec.DisplayRect;
-    if (rect.w <= 0 || rect.h <= 0) fail(7, "no display rectangle");
+    const MDFN_Rect rect = display_rect(frame);
     if (sound <= 0) fail(8, "no audio samples");
     const uint32 pixel = frame.surface->pixels[(rect.y + rect.h / 2) * frame.surface->pitchinpix + rect.x + rect.w / 2];
-    if (highest - lowest < 1000) fail(13, "the pulse tone is silent");
+    if (highest < lowest || highest - lowest < 1000) fail(13, "the pulse tone is silent");
     // Palette entry $21 is light blue: blue brightest, red darkest.
     const int red = pixel & 0xFF, green = (pixel >> 8) & 0xFF, blue = (pixel >> 16) & 0xFF;
     if (!(blue > green && green > red && blue >= 0xC0)) fail(9, "the backdrop is not light blue");
@@ -153,12 +175,13 @@ int main() {
     // and Game Genie sections, and loading leaves the unused Game Genie bytes
     // as 0xFF where a fresh boot has zeroes, so compare from the CPU section on.
     const std::vector<uint8_t> before = save_state();
-    for (int i = 0; i < 5; i++) emulate(game, frame);
+    const std::vector<int32> played = run_frames(game, frame, 5);
     const std::vector<uint8_t> first = save_state();
     if (machine(first) == machine(before)) fail(10, "emulation did not change the machine");
     load_state(before);
-    for (int i = 0; i < 5; i++) emulate(game, frame);
+    const std::vector<int32> replayed = run_frames(game, frame, 5);
     if (machine(save_state()) != machine(first)) fail(11, "a loaded state did not replay the same frames");
+    if (replayed != played) fail(14, "a loaded state drew different frames");
 
     // Provenance's Virtual Boy options call into the engine's VIP directly.
     MDFN_IEN_VB::VIP_SetParallaxDisable(true);
