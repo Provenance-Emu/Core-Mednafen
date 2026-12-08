@@ -1,0 +1,158 @@
+// Boots a generated NES program through the Mednafen driver API, as
+// Provenance's bridge does, and checks video, audio and save states.
+#include <mednafen/mednafen.h>
+#include <mednafen/mednafen-driver.h>
+#include <mednafen/state-driver.h>
+#include <mednafen/MemoryStream.h>
+#include <mednafen/NativeVFS.h>
+#include <mednafen/vb/vb.h>
+#include <mednafen/vb/vip.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include <unistd.h>
+
+using namespace Mednafen;
+
+namespace Mednafen {
+// The driver side of the API; Provenance's bridge implements these.
+void MDFND_MidSync(EmulateSpecStruct *, const unsigned) {}
+void MDFND_MediaSetNotification(uint32, uint32, uint32, uint32) {}
+void MDFND_SetMovieStatus(StateStatusStruct *) noexcept {}
+void MDFND_SetStateStatus(StateStatusStruct *) noexcept {}
+void MDFND_OutputInfo(const char *s) noexcept { fputs(s, stderr); }
+void MDFND_OutputNotice(MDFN_NoticeType, const char *s) noexcept { fprintf(stderr, "%s\n", s); }
+bool MDFND_CheckNeedExit(void) { return false; }
+void MDFND_NetplayText(const char *, bool) {}
+void MDFND_NetplaySetHints(bool, bool, uint32) {}
+}
+
+static void fail(int code, const char *what) {
+    fprintf(stderr, "smoke: %s\n", what);
+    exit(code);
+}
+
+// iNES, mapper 0, one 16 KiB PRG bank and one 8 KiB CHR bank. The program
+// waits for the PPU, sets the backdrop to colour $21 with rendering off and
+// then counts in zero page forever.
+static std::vector<uint8_t> nes_rom() {
+    std::vector<uint8_t> rom(16 + 0x4000 + 0x2000, 0);
+    const uint8_t header[] = {'N', 'E', 'S', 0x1A, 1, 1, 0, 0};
+    memcpy(rom.data(), header, sizeof(header));
+    const uint8_t program[] = {
+        0x78, 0xD8, 0xA2, 0xFF, 0x9A,             // sei; cld; ldx #$ff; txs
+        0xAD, 0x02, 0x20,                         // lda $2002
+        0xAD, 0x02, 0x20, 0x10, 0xFB,             // wait: lda $2002; bpl wait
+        0xAD, 0x02, 0x20, 0x10, 0xFB,             // wait: lda $2002; bpl wait
+        0xA9, 0x3F, 0x8D, 0x06, 0x20,             // lda #$3f; sta $2006
+        0xA9, 0x00, 0x8D, 0x06, 0x20,             // lda #$00; sta $2006
+        0xA9, 0x21, 0x8D, 0x07, 0x20,             // lda #$21; sta $2007
+        0xA9, 0x00, 0x8D, 0x06, 0x20, 0x8D, 0x06, 0x20, // vram address back to 0
+        0x8D, 0x01, 0x20,                         // sta $2001: rendering off
+        0xE6, 0x00, 0x4C, 0x2C, 0xC0,             // loop: inc $00; jmp loop
+    };
+    static_assert(sizeof(program) == 0x2C + 5, "the loop starts at $C02C");
+    memcpy(&rom[16], program, sizeof(program));
+    const uint16_t vectors[] = {0xC000, 0xC000, 0xC000};  // NMI, reset, IRQ
+    memcpy(&rom[16 + 0x3FFA], vectors, sizeof(vectors));
+    return rom;
+}
+
+struct Frame {
+    MDFN_Surface *surface;
+    std::vector<int32> widths;
+    int16 sound[0x10000];
+    EmulateSpecStruct spec;
+};
+
+static void emulate(MDFNGI *game, Frame &frame) {
+    std::fill(frame.widths.begin(), frame.widths.end(), 0);
+    frame.widths[0] = ~0;
+    frame.spec = EmulateSpecStruct();
+    frame.spec.surface = frame.surface;
+    frame.spec.LineWidths = frame.widths.data();
+    frame.spec.SoundRate = 48000;
+    frame.spec.SoundBuf = frame.sound;
+    frame.spec.SoundBufMaxSize = sizeof(frame.sound) / sizeof(frame.sound[0]) / 2;
+    frame.spec.SoundVolume = 1.0;
+    frame.spec.soundmultiplier = 1.0;
+    MDFNI_Emulate(&frame.spec);
+}
+
+static std::vector<uint8_t> save_state() {
+    MemoryStream stream(65536);
+    MDFNSS_SaveSM(&stream, true);
+    return std::vector<uint8_t>(stream.map(), stream.map() + stream.size());
+}
+
+static std::vector<uint8_t> machine(const std::vector<uint8_t> &state) {
+    static const char section[] = "CPU";
+    const auto start = std::search(state.begin(), state.end(), section, section + sizeof(section));
+    if (start == state.end()) fail(12, "the state has no CPU section");
+    return std::vector<uint8_t>(start, state.end());
+}
+
+static void load_state(const std::vector<uint8_t> &state) {
+    MemoryStream stream;
+    stream.write(state.data(), state.size());
+    stream.rewind();
+    MDFNSS_LoadSM(&stream, true);
+}
+
+int main() {
+    char directory[] = "/tmp/mednafen-smoke-XXXXXX";
+    if (!mkdtemp(directory)) fail(1, "mkdtemp failed");
+    const std::string path = std::string(directory) + "/smoke.nes";
+    const std::vector<uint8_t> rom = nes_rom();
+    FILE *file = fopen(path.c_str(), "wb");
+    if (!file || fwrite(rom.data(), 1, rom.size(), file) != rom.size() || fclose(file)) fail(2, "writing the ROM failed");
+
+    if (!MDFNI_Init()) fail(3, "MDFNI_Init failed");
+    if (!MDFNI_InitFinalize(directory)) fail(4, "MDFNI_InitFinalize failed");
+    NativeVFS vfs;
+    MDFNGI *game = MDFNI_LoadGame(nullptr, &vfs, path.c_str());
+    if (!game) fail(5, "MDFNI_LoadGame failed");
+    if (strcmp(game->shortname, "nes")) fail(6, "the ROM was not detected as NES");
+
+    uint8 pad[2] = {};
+    game->SetInput(0, "gamepad", pad);
+    MDFN_PixelFormat format(MDFN_COLORSPACE_RGB, 4, 0, 8, 16, 24);
+    Frame frame;
+    frame.surface = new MDFN_Surface(nullptr, game->fb_width, game->fb_height, game->fb_width, format);
+    frame.widths.resize(game->fb_height);
+
+    int32 sound = 0;
+    for (int i = 0; i < 30; i++) {
+        emulate(game, frame);
+        sound += frame.spec.SoundBufSize;
+    }
+    const MDFN_Rect rect = frame.spec.DisplayRect;
+    if (rect.w <= 0 || rect.h <= 0) fail(7, "no display rectangle");
+    if (sound <= 0) fail(8, "no audio samples");
+    const uint32 pixel = frame.surface->pixels[(rect.y + rect.h / 2) * frame.surface->pitchinpix + rect.x + rect.w / 2];
+    if (!(pixel & 0xFFFFFF)) fail(9, "the backdrop colour was not drawn");
+
+    // A loaded state must replay exactly. The NES state starts with the input
+    // and Game Genie sections, and loading leaves the unused Game Genie bytes
+    // as 0xFF where a fresh boot has zeroes, so compare from the CPU section on.
+    const std::vector<uint8_t> before = save_state();
+    for (int i = 0; i < 5; i++) emulate(game, frame);
+    const std::vector<uint8_t> first = save_state();
+    if (machine(first) == machine(before)) fail(10, "emulation did not change the machine");
+    load_state(before);
+    for (int i = 0; i < 5; i++) emulate(game, frame);
+    if (machine(save_state()) != machine(first)) fail(11, "a loaded state did not replay the same frames");
+
+    // Provenance's Virtual Boy options call into the engine's VIP directly.
+    MDFN_IEN_VB::VIP_SetParallaxDisable(true);
+
+    MDFNI_CloseGame();
+    delete frame.surface;
+    MDFNI_Kill();
+    puts("smoke: ok");
+    return 0;
+}
