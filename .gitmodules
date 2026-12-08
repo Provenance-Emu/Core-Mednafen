@@ -1,0 +1,6 @@
+[submodule "mednafen"]
+	path = mednafen
+	url = https://github.com/Provenance-Emu/mednafen-git.git
+[submodule "libchdr"]
+	path = libchdr
+	url = https://github.com/rtissera/libchdr

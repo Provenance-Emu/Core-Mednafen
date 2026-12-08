@@ -1,0 +1,1 @@
+../../../mednafen/src/trio/triop.h
