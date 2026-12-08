@@ -97,15 +97,22 @@ static const MDFN_Rect &display_rect(const Frame &frame) {
 }
 
 // The visible pixels of some frames. Audio is left out: the output resampler
-// isn't part of a state, so samples after a load differ by a few.
+// isn't part of a state, so samples after a load differ by a few. The surface
+// is filled with a sentinel first, so a frame that draws nothing can't pass by
+// leaving the previous frame's pixels in place.
 static std::vector<int32> run_frames(MDFNGI *game, Frame &frame, int count) {
+    static const uint32 sentinel = 0x5A5A5A5A;
+    MDFN_Surface *surface = frame.surface;
     std::vector<int32> output;
     for (int i = 0; i < count; i++) {
+        std::fill(surface->pixels, surface->pixels + surface->pitchinpix * surface->h, sentinel);
         emulate(game, frame);
         const MDFN_Rect &rect = display_rect(frame);
-        for (int32 y = rect.y; y < rect.y + rect.h; y++)
-            output.insert(output.end(), frame.surface->pixels + y * frame.surface->pitchinpix + rect.x,
-                          frame.surface->pixels + y * frame.surface->pitchinpix + rect.x + rect.w);
+        for (int32 y = rect.y; y < rect.y + rect.h; y++) {
+            const uint32 *row = surface->pixels + y * surface->pitchinpix + rect.x;
+            if (std::count(row, row + rect.w, sentinel)) fail(15, "a frame left visible pixels undrawn");
+            output.insert(output.end(), row, row + rect.w);
+        }
     }
     return output;
 }
