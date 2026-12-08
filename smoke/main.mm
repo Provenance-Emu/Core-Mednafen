@@ -53,9 +53,13 @@ static std::vector<uint8_t> nes_rom() {
         0xA9, 0x21, 0x8D, 0x07, 0x20,             // lda #$21; sta $2007
         0xA9, 0x00, 0x8D, 0x06, 0x20, 0x8D, 0x06, 0x20, // vram address back to 0
         0x8D, 0x01, 0x20,                         // sta $2001: rendering off
-        0xE6, 0x00, 0x4C, 0x2C, 0xC0,             // loop: inc $00; jmp loop
+        0xA9, 0x01, 0x8D, 0x15, 0x40,             // lda #$01; sta $4015: pulse 1 on
+        0xA9, 0xBF, 0x8D, 0x00, 0x40,             // lda #$bf; sta $4000: 50% duty, constant volume 15
+        0xA9, 0xFD, 0x8D, 0x02, 0x40,             // lda #$fd; sta $4002: period $0fd, about 440 Hz
+        0xA9, 0x00, 0x8D, 0x03, 0x40,             // lda #$00; sta $4003
+        0xE6, 0x00, 0x4C, 0x40, 0xC0,             // loop: inc $00; jmp loop
     };
-    static_assert(sizeof(program) == 0x2C + 5, "the loop starts at $C02C");
+    static_assert(sizeof(program) == 0x40 + 5, "the loop starts at $C040");
     memcpy(&rom[16], program, sizeof(program));
     const uint16_t vectors[] = {0xC000, 0xC000, 0xC000};  // NMI, reset, IRQ
     memcpy(&rom[16 + 0x3FFA], vectors, sizeof(vectors));
@@ -126,15 +130,24 @@ int main() {
     frame.widths.resize(game->fb_height);
 
     int32 sound = 0;
+    int lowest = 0, highest = 0;
     for (int i = 0; i < 30; i++) {
         emulate(game, frame);
         sound += frame.spec.SoundBufSize;
+        if (i < 20) continue;  // let the power-on transient settle
+        for (int32 s = 0; s < frame.spec.SoundBufSize * 2; s++) {
+            lowest = std::min<int>(lowest, frame.sound[s]);
+            highest = std::max<int>(highest, frame.sound[s]);
+        }
     }
     const MDFN_Rect rect = frame.spec.DisplayRect;
     if (rect.w <= 0 || rect.h <= 0) fail(7, "no display rectangle");
     if (sound <= 0) fail(8, "no audio samples");
     const uint32 pixel = frame.surface->pixels[(rect.y + rect.h / 2) * frame.surface->pitchinpix + rect.x + rect.w / 2];
-    if (!(pixel & 0xFFFFFF)) fail(9, "the backdrop colour was not drawn");
+    if (highest - lowest < 1000) fail(13, "the pulse tone is silent");
+    // Palette entry $21 is light blue: blue brightest, red darkest.
+    const int red = pixel & 0xFF, green = (pixel >> 8) & 0xFF, blue = (pixel >> 16) & 0xFF;
+    if (!(blue > green && green > red && blue >= 0xC0)) fail(9, "the backdrop is not light blue");
 
     // A loaded state must replay exactly. The NES state starts with the input
     // and Game Genie sections, and loading leaves the unused Game Genie bytes

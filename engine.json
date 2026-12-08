@@ -3,7 +3,7 @@
   "compiler": "clang",
   "engine": "mednafen",
   "revision": "a28173736f623f74d1e9951b30ca5581bbe91e81",
-  "license": "mednafen/COPYING",
+  "license": ["mednafen/COPYING", "libchdr/LICENSE.txt", "libchdr/deps/zstd-1.5.6/LICENSE", "libchdr/deps/lzma-24.05/LICENSE"],
   "sources": [
     "mednafen/src/time/Time_POSIX.cpp",
     "mednafen/src/ExtMemStream.cpp",

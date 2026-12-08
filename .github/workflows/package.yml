@@ -20,9 +20,9 @@ permissions:
 
 jobs:
   package:
-    uses: Provenance-Emu/Core-Stella/.github/workflows/build-core.yml@e2b8b3bae917b728175124d2cf54983d73761291
+    uses: Provenance-Emu/Core-Stella/.github/workflows/build-core.yml@7e37968fafa505acd3df965db8675357eb911c4c
     with:
-      tooling-ref: e2b8b3bae917b728175124d2cf54983d73761291
+      tooling-ref: 7e37968fafa505acd3df965db8675357eb911c4c
 
   release:
     needs: package
