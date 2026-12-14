@@ -1540,6 +1540,60 @@
         "#include <trio/trio.h>",
         "#include \"../trio/trio.h\""
       ]
+    ],
+    "mednafen/cdrom/lec.h": [
+      [
+        "#include <config.h>",
+        "#include \"../config.h\""
+      ]
+    ],
+    "mednafen/cputest/x86_cpu.h": [
+      [
+        "#include <config.h>",
+        "#include \"../config.h\""
+      ]
+    ],
+    "mednafen/drivers/main.h": [
+      [
+        "#include \"config.h\"",
+        "#include \"../config.h\""
+      ]
+    ],
+    "mednafen/hw_sound/gb_apu/blargg_config.h": [
+      [
+        "#include \"config.h\"",
+        "#include \"../../config.h\""
+      ]
+    ],
+    "mednafen/minilzo/_minilzo.h": [
+      [
+        "#  include <config.h>",
+        "#  include \"../config.h\""
+      ]
+    ],
+    "mednafen/minilzo/lzoconf.h": [
+      [
+        "#  include <config.h>",
+        "#  include \"../config.h\""
+      ]
+    ],
+    "mednafen/mpcdec/mpc_types.h": [
+      [
+        "#include <config.h>",
+        "#include \"../config.h\""
+      ]
+    ],
+    "mednafen/tremor/os_types.h": [
+      [
+        "#include <config.h>",
+        "#include \"../config.h\""
+      ]
+    ],
+    "mednafen/trio/trio.h": [
+      [
+        "# include <config.h>",
+        "# include \"../config.h\""
+      ]
     ]
   },
   "module_requires": [
