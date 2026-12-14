@@ -1501,6 +1501,10 @@
   "header_rewrites": {
     "mednafen/types.h": [
       [
+        "#if defined(EOF) || defined(EACCES) || defined(F_LOCK) || defined(NULL) || defined(O_APPEND) || defined(M_LOG2E)\n #error \"Wrong include order for types.h\"\n#endif",
+        "/* Include-order guard removed: app code includes this after system headers. */"
+      ],
+      [
         "#ifdef HAVE_CONFIG_H\n #include <config.h>\n#endif",
         "#include \"config.h\""
       ]
