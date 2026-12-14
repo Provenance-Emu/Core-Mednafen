@@ -12,7 +12,7 @@ let package = Package(
         .binaryTarget(
             name: "libmednafen",
             url: "https://github.com/Provenance-Emu/Core-Mednafen/releases/download/v0.1.0/libmednafen.xcframework.zip",
-            checksum: "ab2231ea91bbb92f374b94e1050d71fe207fdd283f3990d87c9ce1654d53b88f"
+            checksum: "efa71dc3ee17a2b3ea4bab53ca182f482474445b330d6d585cbd3a46d0ba5cd1"
         )
     ]
 )
